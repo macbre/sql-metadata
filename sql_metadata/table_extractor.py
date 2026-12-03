@@ -9,6 +9,8 @@ regex scan of the raw SQL.  CTE names are excluded from the result so
 that only *real* tables are reported.
 """
 
+from collections.abc import Iterator
+
 from sqlglot import exp
 from sqlglot.dialects.dialect import DialectType
 
@@ -194,7 +196,36 @@ class TableExtractor:
         :param tables: List of known table names (from :meth:`extract`).
         :returns: Mapping of ``{alias: table_name}``.
         """
-        aliases = {}
+        return {
+            alias: full_name for _, alias, full_name in self._aliased_tables(tables)
+        }
+
+    def extract_scoped_aliases(self, tables: list[str]) -> dict[int, dict[str, str]]:
+        """Extract table aliases grouped by the ``SELECT`` that declares them.
+
+        A subquery may reuse an alias that the outer query also uses, so the
+        flat mapping from :meth:`extract_aliases` cannot tell which table an
+        alias refers to at a given column.  This returns one mapping per
+        declaring ``SELECT``, keyed by ``id()`` of that node.
+
+        .. code-block:: sql
+
+           SELECT a.id FROM alpha a WHERE EXISTS (SELECT 1 FROM beta a)
+
+        :param tables: List of known table names (from :meth:`extract`).
+        :returns: Mapping of ``{id(select_node): {alias: table_name}}``.
+        """
+        scoped: dict[int, dict[str, str]] = {}
+        for table, alias, full_name in self._aliased_tables(tables):
+            scope = table.find_ancestor(exp.Select)
+            if scope is not None:
+                scoped.setdefault(id(scope), {})[alias] = full_name
+        return scoped
+
+    def _aliased_tables(
+        self, tables: list[str]
+    ) -> Iterator[tuple[exp.Table, str, str]]:
+        """Yield ``(table_node, alias, full_name)`` for aliased known tables."""
         for table in self._table_nodes():
             alias = table.alias
             if not alias:
@@ -202,9 +233,7 @@ class TableExtractor:
                 continue
             full_name = self._table_full_name(table)
             if full_name in tables:
-                aliases[alias] = full_name
-
-        return aliases
+                yield table, alias, full_name
 
     # -------------------------------------------------------------------
     # Collection helpers
