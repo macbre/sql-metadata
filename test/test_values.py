@@ -151,6 +151,38 @@ def test_insert_multi_row_values():
     assert p.values_dict == {"field1": [1, 3], "field2": [2, 4]}
 
 
+def test_select_from_values_has_no_insert_values():
+    p = Parser("SELECT n FROM (VALUES (1), (2)) AS seed(n)")
+    assert p.values == []
+    assert p.values_dict is None
+
+
+def test_insert_select_from_values_has_no_insert_values():
+    p = Parser("INSERT INTO target (n) SELECT n FROM (VALUES (1), (2)) AS seed(n)")
+    assert p.values == []
+    assert p.values_dict is None
+
+
+def test_insert_values_dict_uses_only_target_columns():
+    p = Parser(
+        "INSERT INTO orders (customer_id) "
+        "VALUES ((SELECT id FROM customers)), ((SELECT id FROM archived_customers))"
+    )
+    assert p.columns == ["customer_id", "id"]
+    assert p.values_dict == {
+        "customer_id": [
+            "(SELECT id FROM customers)",
+            "(SELECT id FROM archived_customers)",
+        ],
+    }
+
+
+def test_insert_values_dict_without_target_columns_uses_placeholders():
+    p = Parser("INSERT INTO orders VALUES ((SELECT id FROM customers))")
+    assert p.columns == ["id"]
+    assert p.values_dict == {"column_1": "(SELECT id FROM customers)"}
+
+
 def test_insert_with_expression_value():
     """INSERT with a function call in VALUES uses str(val) fallback."""
     p = Parser("INSERT INTO t (a) VALUES (CURRENT_TIMESTAMP)")
