@@ -4,6 +4,16 @@ from __future__ import unicode_literals
 from sql_metadata.parser import Parser
 
 
+def test_generalize_preserves_digits_in_identifiers():
+    # https://github.com/macbre/sql-metadata/issues/279
+    sql = "SELECT count(1), t2.value3 FROM dummy_table_12 AS t2 WHERE t2.id = -42"
+    generalized = Parser(sql).generalize
+    assert generalized == (
+        "SELECT count(N), t2.value3 FROM dummy_table_12 AS t2 WHERE t2.id = N"
+    )
+    assert Parser(generalized).tables == ["dummy_table_12"]
+
+
 def test_generalization_of_sql():
     assert Parser().generalize == ""
 
@@ -164,7 +174,7 @@ def test_generalization_of_sql():
     assert (
         Parser(sql).generalize
         == "SELECT page_title FROM page WHERE page_namespace = X "
-        "AND page_title COLLATE LATINN_GENERAL_CI LIKE X"
+        "AND page_title COLLATE LATIN1_GENERAL_CI LIKE X"
     )
 
     # queries with IN + brackets (#21)
