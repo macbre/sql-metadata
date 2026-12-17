@@ -749,10 +749,10 @@ class ColumnExtractor:
 
         full = self._column_full_name(col)
 
-        unqualified = col.name
-        if self._is_unqualified_alias_reference(col):
+        alias_name = self._match_alias_name(col)
+        if alias_name is not None:
             # e.g. ORDER BY alias_name — name matches a known alias
-            c.alias_dict.setdefault(clause, UniqueList()).append(unqualified)
+            c.alias_dict.setdefault(clause, UniqueList()).append(alias_name)
             return
 
         # e.g. SELECT t.col — regular column, no alias match
@@ -887,25 +887,32 @@ class ColumnExtractor:
             and col.name in c.cte_alias_names
         )
 
-    def _is_unqualified_alias_reference(
-        self, col: exp.Column
-    ) -> bool:
-        """Check whether *col* is an unqualified reference to a known alias.
+    def _match_alias_name(self, col: exp.Column) -> str | None:
+        """Return the recorded alias name *col* refers to, if any.
 
-        Returns ``True`` when the column has no table qualifier and its
-        name matches a previously recorded column alias.  This typically
-        occurs in ``ORDER BY``, ``GROUP BY``, or ``HAVING`` clauses
-        that reference a SELECT alias by name.
+        Unquoted identifiers are case-insensitive, so ``ORDER BY x``
+        can reference an alias defined as ``X``.  The recorded spelling
+        is returned because alias resolution looks the name up in
+        ``alias_map`` exactly.  An exact match wins over a
+        case-insensitive one when both spellings are defined.
 
         Example SQL::
 
-            SELECT a AS x ... ORDER BY x  -- True (x has no table qualifier)
+            SELECT a AS X FROM t ORDER BY x  -- returns "X"
 
         :param col: A ``Column`` AST node.
-        :returns: ``True`` if this is an unqualified alias reference.
+        :returns: The alias name as recorded, or ``None``.
         """
-        c = self._collector
-        return not col.table and col.name in c.alias_names
+        if col.table:
+            return None
+        alias_names = self._collector.alias_names
+        if col.name in alias_names:
+            return col.name
+        name = col.name.lower()
+        for alias_name in alias_names:
+            if alias_name.lower() == name:
+                return alias_name
+        return None
 
     @staticmethod
     def _is_self_alias(
