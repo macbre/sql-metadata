@@ -19,11 +19,11 @@ the MySQL tokenizer so that ``#``-style comments are reliably stripped.
 """
 
 import re
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlglot.dialects.mysql import MySQL
 from sqlglot.errors import TokenError
-from sqlglot.tokens import Tokenizer
+from sqlglot.tokens import Tokenizer, TokenType
 
 
 class _MySQLCommentTokenizer(MySQL.Tokenizer):
@@ -36,6 +36,18 @@ class _MySQLCommentTokenizer(MySQL.Tokenizer):
     """
 
     DASH_COMMENT_REQUIRES_BOUNDARY = False
+    COMMANDS: ClassVar[set[TokenType]] = set()
+
+
+class _CommentTokenizer(Tokenizer):
+    """Default tokenizer that also tokenizes the body of command statements.
+
+    sqlglot reads everything after ``EXPLAIN``, ``CALL``, ``SHOW``, … as one
+    opaque string token whose position does not cover the text, so comments in
+    it are not found and rebuilding the SQL from token positions loses it.
+    """
+
+    COMMANDS: ClassVar[set[TokenType]] = set()
 
 
 def _choose_tokenizer(sql: str) -> Tokenizer:
@@ -57,7 +69,7 @@ def _choose_tokenizer(sql: str) -> Tokenizer:
         # it the cache is primed from the default dialect and later mysql
         # parses misclassify e.g. ``0020_big_table`` as NUMBER + VAR.
         return _MySQLCommentTokenizer(dialect="mysql")
-    return Tokenizer()
+    return _CommentTokenizer()
 
 
 #: Matches T-SQL temporary table references (#tmp, ##tmp) following keywords
@@ -189,7 +201,7 @@ def strip_comments_for_parsing(sql: str) -> str:
     # Skip MySQL tokenizer when # is used as variable (not comment)
     upper = sql.strip().upper()
     if upper.startswith("CREATE FUNCTION") or _has_hash_variables(sql):
-        tokenizer = Tokenizer()
+        tokenizer: Tokenizer = _CommentTokenizer()
     else:
         # See _choose_tokenizer — the explicit dialect prevents the
         # sqlglot >=30.7.0 TokenizerCore cache from being primed with
