@@ -203,7 +203,9 @@ class Parser:
         # Use only aliased subquery names for column resolution —
         # auto-generated names (subquery_1, …) are never referenced in SQL.
         aliased_names = result.subquery_names
-        all_names, all_bodies = NestedResolver.extract_subqueries(ast)
+        all_names, all_bodies = NestedResolver.extract_subqueries(
+            ast, self._ast_parser.cte_name_map
+        )
         aliased_bodies = {k: v for k, v in all_bodies.items() if k in aliased_names}
         resolver = self._get_resolver()
         self._columns, self._columns_dict, self._columns_aliases = resolver.resolve(
@@ -382,7 +384,9 @@ class Parser:
         if self._subqueries is not None:
             return self._subqueries
         self._subqueries_names, self._subqueries = (
-            NestedResolver.extract_subqueries(self._require_ast())
+            NestedResolver.extract_subqueries(
+                self._require_ast(), self._ast_parser.cte_name_map
+            )
         )
         return self._subqueries
 
@@ -398,7 +402,9 @@ class Parser:
         if self._subqueries_names is not None:
             return self._subqueries_names
         self._subqueries_names, self._subqueries = (
-            NestedResolver.extract_subqueries(self._require_ast())
+            NestedResolver.extract_subqueries(
+                self._require_ast(), self._ast_parser.cte_name_map
+            )
         )
         return self._subqueries_names
 
