@@ -16,6 +16,20 @@ from sql_metadata.comments import strip_comments_for_parsing as _strip_comments
 from sql_metadata.exceptions import InvalidQueryDefinition
 from sql_metadata.utils import DOT_PLACEHOLDER
 
+#: One whitespace character or one complete comment.
+_BLANK = r"(?:\s|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|--[^\n]*\n|#[^\n]*\n)"
+
+_DDL_OBJECTS = "TABLE|VIEW|PROCEDURE|FUNCTION|MACRO|TRIGGER"
+
+#: Matches the start of a ``REPLACE`` statement: leading blanks (group 1), then
+#: MySQL's optional modifier and optional ``INTO``.  ``REPLACE TABLE``,
+#: ``REPLACE VIEW`` etc. are DDL in other engines and are left alone.
+_REPLACE_RE = re.compile(
+    rf"^({_BLANK}*)REPLACE{_BLANK}+(?:(?:LOW_PRIORITY|DELAYED){_BLANK}+)?"
+    rf"(?:INTO\b{_BLANK}*|(?!(?:INTO|{_DDL_OBJECTS})\b)(?=[\w`\"]))",
+    re.IGNORECASE,
+)
+
 
 class CleanResult(NamedTuple):
     """Result of :meth:`SqlCleaner.clean`."""
@@ -170,7 +184,7 @@ class SqlCleaner:
 
         Steps (in order):
 
-        1. Rewrite ``REPLACE INTO`` → ``INSERT INTO``.
+        1. Rewrite ``REPLACE [INTO]`` → ``INSERT INTO``.
         2. Rewrite ``SELECT...INTO var FROM`` → ``SELECT...FROM``.
         3. Strip comments.
         4. Normalise qualified CTE names.
@@ -185,16 +199,8 @@ class SqlCleaner:
         :rtype: CleanResult
         :raises ValueError: If a malformed WITH pattern is detected.
         """
-        is_replace = False
-        if re.match(r"\s*REPLACE\b", sql, re.IGNORECASE):
-            sql = re.sub(
-                r"\bREPLACE\s+INTO\b",
-                "INSERT INTO",
-                sql,
-                count=1,
-                flags=re.IGNORECASE,
-            )
-            is_replace = True
+        sql, replaced = _REPLACE_RE.subn(r"\1INSERT INTO ", sql)
+        is_replace = replaced > 0
 
         # Rewrite SELECT...INTO var1,var2 FROM → SELECT...FROM
         # so sqlglot doesn't treat variables as tables.
