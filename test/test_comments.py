@@ -1,3 +1,5 @@
+import pytest
+
 from sql_metadata import Parser
 
 
@@ -243,3 +245,36 @@ def test_without_comments_preserves_tsql_temp_tables():
     assert parser.without_comments == "SELECT a FROM ##tmp"
     assert parser.comments == []
 
+
+@pytest.mark.parametrize(
+    "query, without_comments, comments",
+    [
+        (
+            "EXPLAIN SELECT a /* c */ FROM t WHERE b = 5",
+            "EXPLAIN SELECT a FROM t WHERE b = 5",
+            ["/* c */"],
+        ),
+        ("CALL foo(1) -- c", "CALL foo(1)", ["-- c"]),
+        ("SHOW TABLES # c", "SHOW TABLES", ["# c"]),
+    ],
+)
+def test_comments_in_command_statements(query, without_comments, comments):
+    """Only the comments are removed from statements sqlglot does not parse."""
+    parser = Parser(query)
+    assert parser.without_comments == without_comments
+    assert parser.comments == comments
+
+
+@pytest.mark.parametrize(
+    "query, generalized",
+    [
+        ("CALL foo('abc', 12)", "CALL foo(X, N)"),
+        (
+            "EXPLAIN SELECT a FROM t WHERE b = 'x' AND c IN (1, 2)",
+            "EXPLAIN SELECT a FROM t WHERE b = X AND c IN (XYZ)",
+        ),
+    ],
+)
+def test_generalize_command_statements(query, generalized):
+    """Literals in command statements are anonymised as in other queries."""
+    assert Parser(query).generalize == generalized
