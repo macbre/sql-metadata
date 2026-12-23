@@ -21,9 +21,10 @@ the MySQL tokenizer so that ``#``-style comments are reliably stripped.
 import re
 from typing import Any
 
+from sqlglot.dialects.dialect import Dialect, DialectType
 from sqlglot.dialects.mysql import MySQL
 from sqlglot.errors import TokenError
-from sqlglot.tokens import Tokenizer
+from sqlglot.tokens import Tokenizer, TokenType
 
 
 class _MySQLCommentTokenizer(MySQL.Tokenizer):
@@ -225,3 +226,27 @@ def strip_comments(sql: str) -> str:
     except TokenError:
         return sql.strip()
     return _reconstruct_from_tokens(sql, tokens)
+
+
+def strip_literals(sql: str, dialect: DialectType) -> str:
+    """Remove string literals and quoted identifiers from *sql*.
+
+    Lets regex-based fallbacks look for keywords without matching text that
+    is only part of a value or a quoted name.
+
+    :param sql: SQL string without comments.
+    :type sql: str
+    :param dialect: The dialect that parsed the query, so that quotes and
+        escapes are read the same way.
+    :type dialect: DialectType
+    :returns: SQL with every quoted token replaced by a space.
+    :rtype: str
+    """
+    try:
+        tokens = Dialect.get_or_raise(dialect).tokenize(sql)
+    except TokenError:
+        return sql
+    quoted = (TokenType.STRING, TokenType.NATIONAL_STRING, TokenType.IDENTIFIER)
+    return _reconstruct_from_tokens(
+        sql, [token for token in tokens if token.token_type not in quoted]
+    )

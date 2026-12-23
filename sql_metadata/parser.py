@@ -19,7 +19,7 @@ from sqlglot import exp
 
 from sql_metadata.ast_parser import ASTParser
 from sql_metadata.column_extractor import ColumnExtractor
-from sql_metadata.comments import extract_comments, strip_comments
+from sql_metadata.comments import extract_comments, strip_comments, strip_literals
 from sql_metadata.generalizator import Generalizator
 from sql_metadata.keywords_lists import QueryType
 from sql_metadata.nested_resolver import NestedResolver
@@ -578,7 +578,9 @@ class Parser:
             clause is found.
         :rtype: tuple[int, int] | None
         """
-        sql = strip_comments(self._raw_query)
+        sql = strip_literals(
+            strip_comments(self._raw_query), self._ast_parser.dialect
+        )
         match = re.search(r"LIMIT\s+(\d+)\s*,\s*(\d+)", sql, re.IGNORECASE)
         if match:
             offset_val = int(match.group(1))
