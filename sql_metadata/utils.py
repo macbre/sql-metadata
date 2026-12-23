@@ -30,6 +30,17 @@ class UniqueList(list[str]):
             super().__init__(**kwargs)
             self._seen = set(self)
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Rebuild through the constructor when copied or unpickled.
+
+        The default protocol restores the items and ``_seen`` separately, so
+        ``copy`` skips every item as a duplicate and ``pickle`` appends to an
+        instance that has no ``_seen`` yet.
+
+        :rtype: tuple
+        """
+        return type(self), (list(self),)
+
     def append(self, item: Any) -> None:
         """Append *item* only if it is not already present.
 
