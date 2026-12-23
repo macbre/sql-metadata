@@ -180,3 +180,31 @@ def test_execute_command_not_supported():
     """EXECUTE parses as Command but isn't a known type — raises ValueError."""
     with pytest.raises(InvalidQueryDefinition, match="Not supported query type"):
         Parser("EXECUTE sp_help").query_type
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        "/* app:job */ REPLACE INTO",
+        "-- app:job\nREPLACE INTO",
+        "# app:job\nREPLACE INTO",
+        "REPLACE /* app:job */ INTO",
+        "REPLACE",
+        "REPLACE LOW_PRIORITY INTO",
+        "REPLACE DELAYED",
+    ],
+)
+def test_replace_query_variants(start):
+    """REPLACE is recognised after comments, with modifiers and without INTO."""
+    parser = Parser(f"{start} `foo` (a, b) VALUES (1, 'x')")
+    assert parser.query_type == QueryType.REPLACE
+    assert parser.tables == ["foo"]
+    assert parser.columns == ["a", "b"]
+    assert parser.values_dict == {"a": 1, "b": "x"}
+
+
+@pytest.mark.parametrize("kind", ["TABLE", "VIEW", "PROCEDURE", "MACRO"])
+def test_replace_ddl_is_not_an_insert(kind):
+    """REPLACE TABLE etc. is DDL in some engines, not MySQL's REPLACE."""
+    with pytest.raises(ValueError, match="Not supported query type!"):
+        Parser(f"REPLACE {kind} foo AS SELECT 1").query_type
