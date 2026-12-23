@@ -693,6 +693,21 @@ def test_uid_pad_parsed_as_columns():
     assert parser2.columns_dict == {"select": ["*"], "where": ["pad"]}
 
 
+def test_dateadd_unit_not_column_outside_select():
+    """Date-part units are skipped in every clause, not only in SELECT."""
+    parser = Parser(
+        "SELECT a FROM t JOIN u ON t.id = DATEPART(week, u.d) "
+        "WHERE DATEADD(day, 1, b) > c ORDER BY DATEADD(month, 1, d)"
+    )
+    assert parser.columns == ["a", "t.id", "u.d", "b", "c", "d"]
+    assert parser.columns_dict == {
+        "select": ["a"],
+        "join": ["t.id", "u.d"],
+        "where": ["b", "c"],
+        "order_by": ["d"],
+    }
+
+
 def test_dateadd_unit_not_column():
     # solved: https://github.com/macbre/sql-metadata/issues/411
     query = """
