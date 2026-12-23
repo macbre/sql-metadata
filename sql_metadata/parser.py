@@ -477,14 +477,17 @@ class Parser:
         values = self.values
         if self._values_dict is not None or not values:
             return self._values_dict
-        columns = self.columns
+        target = self._require_ast().this
+        columns = (
+            [col.name for col in target.expressions]
+            if isinstance(target, exp.Schema)
+            else []
+        )
 
         is_multi = values and isinstance(values[0], list)
         first_row = values[0] if is_multi else values
         if not columns:
-            columns = UniqueList(
-                f"column_{ind + 1}" for ind in range(len(first_row))
-            )
+            columns = [f"column_{ind + 1}" for ind in range(len(first_row))]
 
         if is_multi:
             self._values_dict = {
@@ -530,15 +533,13 @@ class Parser:
         except ValueError:
             return []
 
-        if ast is None:
-            return []
-
-        values_node = ast.find(exp.Values)
-        if not values_node:
+        if not isinstance(ast, exp.Insert) or not isinstance(
+            ast.expression, exp.Values
+        ):
             return []
 
         rows = []
-        for tup in values_node.expressions:
+        for tup in ast.expression.expressions:
             rows.append([self._convert_value(val) for val in tup.expressions])
         if len(rows) == 1:
             return rows[0]
