@@ -303,6 +303,22 @@ def test_resolving_with_columns_with_nested_tables_prefixes():
     assert parser.query_type == QueryType.SELECT
 
 
+def test_qualified_cte_name_placeholder_is_not_exposed():
+    """Qualified CTE names appear as written in bodies and columns."""
+    parser = Parser(
+        "WITH db.c AS (SELECT a AS x FROM t WHERE k = 'db.c'), "
+        "db.d AS (SELECT db.c.x FROM db.c) "
+        "SELECT db.d.x, db.c.y FROM db.d JOIN (SELECT z FROM db.c) AS s"
+    )
+    assert parser.with_queries == {
+        "db.c": "SELECT a AS x FROM t WHERE k = 'db.c'",
+        "db.d": "SELECT db.c.x FROM db.c",
+    }
+    assert parser.subqueries == {"s": "SELECT z FROM db.c"}
+    assert parser.columns == ["a", "k", "db.c.y", "z"]
+    assert Parser(parser._raw_query).subqueries_names == ["s"]
+
+
 def test_nested_with_statement_in_create_table():
     qry = """
             CREATE table xyz as
