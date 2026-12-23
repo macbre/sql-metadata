@@ -111,7 +111,7 @@ class Generalizator:
         5. Replace string literals with ``X``.
         6. Normalise ``LIKE`` clauses.
         7. Collapse whitespace to single spaces.
-        8. Replace numbers with ``N``.
+        8. Replace numeric literals with ``N``.
         9. Collapse ``IN (...)`` / ``VALUES (...)`` lists to ``(XYZ)``.
 
         :returns: Generalised SQL string, or ``""`` for empty input.
@@ -137,8 +137,8 @@ class Generalizator:
         # All newlines, tabs, etc replaced by single space
         sql = re.sub(r"\s+", " ", sql)
 
-        # All numbers => N
-        sql = re.sub(r"-?[0-9]+", "N", sql)
+        # Match identifiers first so their digits are not treated as numbers.
+        sql = re.sub(r"\b([^\W\d]\w*)|-?[0-9]+", lambda m: m[1] or "N", sql)
 
         # WHERE foo IN ('880987','882618','708228','522330')
         sql = re.sub(
