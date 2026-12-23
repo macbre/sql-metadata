@@ -122,7 +122,12 @@ class _PreservingGenerator(Generator):
         if isinstance(child, exp.Is) and isinstance(child.expression, exp.Null):
             return f"{self.sql(child, 'this')} IS NOT NULL"
         if isinstance(child, exp.In):
-            return f"{self.sql(child, 'this')} NOT IN ({self.expressions(child)})"
+            this = self.sql(child, "this")
+            for key in ("query", "unnest", "field"):
+                # e.g. x NOT IN (SELECT …) — the right side is not a value list
+                if child.args.get(key):
+                    return f"{this} NOT IN {self.sql(child, key)}"
+            return f"{this} NOT IN ({self.expressions(child)})"
         # sqlglot stubs under-type not_sql's parameter and return type.
         return super().not_sql(expression)  # type: ignore[arg-type, no-any-return]
 
