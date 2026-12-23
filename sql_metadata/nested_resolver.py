@@ -15,8 +15,10 @@ if TYPE_CHECKING:
     from sql_metadata.parser import Parser
 
 from sqlglot import exp
-from sqlglot.errors import ErrorLevel
+from sqlglot.errors import ErrorLevel, TokenError
 from sqlglot.generator import Generator
+from sqlglot.parser import Parser as SQLGlotParser
+from sqlglot.tokens import Tokenizer
 
 from sql_metadata.utils import (
     UniqueList,
@@ -154,6 +156,25 @@ def _is_not_already_resolved_qualified_reference(
     :rtype: bool
     """
     return _is_qualified_reference(result) and result != [column]
+
+
+def _is_plain_name(name: str) -> bool:
+    """Check whether *name* can be written without quotes.
+
+    :param name: Identifier text without quotes.
+    :type name: str
+    :returns: ``True`` if the name reads back as one identifier token.
+    :rtype: bool
+    """
+    try:
+        tokens = Tokenizer().tokenize(name)
+    except TokenError:
+        return False
+    return (
+        len(tokens) == 1
+        and tokens[0].text == name
+        and tokens[0].token_type in SQLGlotParser.ID_VAR_TOKENS
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -668,17 +689,19 @@ class NestedResolver:
 
     @staticmethod
     def _body_sql(node: exp.Expression) -> str:
-        """Render an AST node to SQL, stripping identifier quoting.
+        """Render an AST node to SQL, stripping redundant identifier quoting.
 
         Example SQL::
 
             WITH cte AS (SELECT "id" FROM "users") ...
 
         Renders the CTE body as ``SELECT id FROM users`` (quotes stripped).
+        Names that need their quotes (e.g. ``"first name"``) keep them, since
+        the rendered SQL is parsed again to resolve columns.
         """
         body = node.copy()
         for ident in body.find_all(exp.Identifier):
-            ident.set("quoted", False)
+            ident.set("quoted", ident.quoted and not _is_plain_name(ident.name))
         # IGNORE unsupported-feature warnings: the rendered SQL is only fed
         # back into a sub-Parser and never shown to the user, so warnings
         # about constructs sqlglot can't faithfully re-emit (e.g. T-SQL

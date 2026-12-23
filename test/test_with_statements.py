@@ -108,6 +108,18 @@ def test_multiple_with_statements_with_with_columns():
     assert parser.query_type == QueryType.SELECT
 
 
+def test_quoted_names_in_nested_queries():
+    """Names that need quotes keep them, so nested columns can be resolved."""
+    parser = Parser(
+        'WITH c AS (SELECT "first name" AS f, "id" FROM "my table") '
+        'SELECT c.f, s.g FROM c JOIN (SELECT "a-b" AS g, "x\'y" FROM "t") s'
+    )
+    assert parser.with_queries == {"c": 'SELECT "first name" AS f, id FROM "my table"'}
+    assert parser.subqueries == {"s": 'SELECT "a-b" AS g, "x\'y" FROM t'}
+    assert parser.columns == ["first name", "id", "a-b", "x'y"]
+    assert parser.tables == ["my table", "t"]
+
+
 def test_complicated_with():
     query = """
     WITH uisd_filter_table as (
