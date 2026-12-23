@@ -790,3 +790,30 @@ def test_cte_with_table_star_in_body():
     )
     assert p.columns == ["t.*"]
     assert p.columns_aliases_names == ["a"]
+
+
+def test_subquery_alias_shadows_outer_alias():
+    # https://github.com/macbre/sql-metadata/issues/732
+    # The inner `a` only shadows the outer `a` inside the subquery.
+    p = Parser(
+        "SELECT a.id FROM alpha a WHERE EXISTS (SELECT 1 FROM beta a WHERE a.flag = 1)"
+    )
+    assert p.columns == ["alpha.id", "beta.flag"]
+    assert p.columns_dict == {"select": ["alpha.id"], "where": ["beta.flag"]}
+
+
+def test_subquery_alias_shadows_outer_alias_table_star():
+    # https://github.com/macbre/sql-metadata/issues/732
+    p = Parser(
+        "SELECT a.* FROM alpha a WHERE EXISTS (SELECT a.* FROM beta a WHERE a.flag = 1)"
+    )
+    assert p.columns == ["alpha.*", "beta.*", "beta.flag"]
+
+
+def test_correlated_subquery_resolves_outer_alias():
+    """A subquery that does not redeclare an alias still sees the outer one."""
+    p = Parser(
+        "SELECT a.id FROM alpha a "
+        "WHERE EXISTS (SELECT 1 FROM beta b WHERE b.aid = a.id)"
+    )
+    assert p.columns == ["alpha.id", "beta.aid"]
