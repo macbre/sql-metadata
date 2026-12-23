@@ -54,6 +54,22 @@ def test_with_in_condition():
     ).limit_and_offset == (50, 1000)
 
 
+def test_limit_inside_quotes_is_ignored():
+    """LIMIT inside a string or a quoted name is not a LIMIT clause."""
+    assert Parser("SELECT a FROM t WHERE b = 'LIMIT 5'").limit_and_offset is None
+    assert Parser('SELECT "limit 5" FROM t').limit_and_offset is None
+    assert Parser("SELECT `limit 5, 6` FROM t").limit_and_offset is None
+    assert Parser(
+        "SELECT a FROM (SELECT a FROM t WHERE b = 'LIMIT 5' LIMIT 3) AS s"
+    ).limit_and_offset == (3, 0)
+
+
+def test_limit_with_unterminated_comment():
+    """The fallback does not fail when the SQL cannot be tokenized."""
+    query = "SELECT /* /* a comment */ bar FROM test_table"
+    assert Parser(query).limit_and_offset is None
+
+
 def test_limit_and_offset_on_update():
     """UPDATE has no LIMIT — returns None."""
     assert Parser("UPDATE t SET col = 1 WHERE id = 5").limit_and_offset is None
