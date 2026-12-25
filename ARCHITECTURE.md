@@ -198,6 +198,8 @@ flowchart TD
     LV -->|No| DF["[None, mysql]"]
 ```
 
+`bigquery` is put in front of that list if the SQL has a dash in an unquoted name where a table can be (`FROM my-project.dataset.table`). Its result is only used if a parsed table name contains a dash, so a subtraction such as `EXTRACT(DAY FROM a-b)` keeps the dialect from the list.
+
 #### Multi-dialect retry
 
 `_try_dialects` iterates through the dialect list. For each dialect:
