@@ -6,6 +6,7 @@ class so that callers only need to call :meth:`DialectParser.parse`.
 """
 
 import logging
+import re
 from typing import Any
 
 import sqlglot
@@ -25,6 +26,14 @@ _BAD_TABLE_NAMES = frozenset({"IGNORE", ""})
 
 #: SQL keywords that should not appear as bare column names.
 _BAD_COLUMN_NAMES = frozenset({"UNIQUE", "DISTINCT", "SELECT", "FROM", "WHERE"})
+
+#: An unquoted name with a dash where a table name can be, e.g.
+#: ``FROM my-project.dataset.table``.  Also matches a subtraction such as
+#: ``EXTRACT(DAY FROM a-b)``, so the parsed tables have to be checked too.
+_DASHED_NAME = re.compile(
+    r"(?:\b(?:FROM|JOIN|INTO|UPDATE|TABLE|EXISTS|USING)\s+|,\s*)\w+-\w",
+    re.IGNORECASE,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -146,6 +155,9 @@ class DialectParser:
         first.  Every list includes at least one fallback so that the
         subsequent :meth:`_try_dialects` loop always has alternatives.
 
+        A dash in an unquoted table name puts ``"bigquery"`` in front of the
+        other candidates (see :meth:`_has_dashed_table`).
+
         Heuristics (checked in order, first match wins):
 
         * ``#WORD`` patterns → :class:`HashVarDialect` (MSSQL ``#temp``
@@ -159,6 +171,19 @@ class DialectParser:
         * ``APPEND FROM`` → :class:`RedshiftAppendDialect` (Redshift
           ``ALTER TABLE … APPEND FROM`` not natively supported).
         * No markers → default dialect with ``"mysql"`` fallback.
+
+        :param sql: Cleaned SQL string.
+        :returns: Ordered list of dialect identifiers or classes to
+            attempt.
+        """
+        dialects = DialectParser._detect_dialects_from_markers(sql)
+        if _DASHED_NAME.search(sql):
+            return ["bigquery", *dialects]
+        return dialects
+
+    @staticmethod
+    def _detect_dialects_from_markers(sql: str) -> list[Any]:
+        """Return the candidates for the markers in :meth:`_detect_dialects`.
 
         :param sql: Cleaned SQL string.
         :returns: Ordered list of dialect identifiers or classes to
@@ -205,6 +230,8 @@ class DialectParser:
                     continue
                 is_last = dialect == dialects[-1]
                 if not is_last and self._is_degraded(result, clean_sql):
+                    continue
+                if dialect == "bigquery" and not self._has_dashed_table(result):
                     continue
                 return result, dialect
             except (ParseError, TokenError):
@@ -287,6 +314,23 @@ class DialectParser:
         if isinstance(result, exp.Command) and not self._is_expected_command(clean_sql):
             return True
         return self._has_parse_issues(result)
+
+    @staticmethod
+    def _has_dashed_table(ast: exp.Expression) -> bool:
+        """Return ``True`` when a table name in *ast* contains a dash.
+
+        BigQuery allows dashes in unquoted project names.  The dialect is
+        only used for queries with such a name, because it reads other
+        syntax differently, e.g. ``"id"`` is a string and not a column.
+
+        :param ast: Root AST node to inspect.
+        :returns: ``True`` if a part of a table name contains a dash.
+        """
+        return any(
+            "-" in part.name
+            for table in ast.find_all(exp.Table)
+            for part in table.parts
+        )
 
     @staticmethod
     def _is_expected_command(sql: str) -> bool:

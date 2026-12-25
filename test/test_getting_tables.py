@@ -1,3 +1,5 @@
+import pytest
+
 from sql_metadata.parser import Parser
 
 
@@ -993,3 +995,52 @@ def test_parenthesized_select_unwrapping():
     p = Parser("(SELECT a, b FROM t)")
     assert p.tables == ["t"]
     assert p.columns == ["a", "b"]
+
+
+@pytest.mark.parametrize(
+    "query, tables, columns",
+    [
+        (
+            "SELECT a, b FROM my-project.ds.t",
+            ["my-project.ds.t"],
+            ["a", "b"],
+        ),
+        (
+            "SELECT t.a FROM my-project.ds.t1 AS t "
+            "JOIN other-project-1.ds.t2 AS u ON t.id = u.id",
+            ["my-project.ds.t1", "other-project-1.ds.t2"],
+            [
+                "my-project.ds.t1.a",
+                "my-project.ds.t1.id",
+                "other-project-1.ds.t2.id",
+            ],
+        ),
+        (
+            "WITH x AS (SELECT a FROM my-project.ds.t) SELECT a FROM x",
+            ["my-project.ds.t"],
+            ["a"],
+        ),
+        (
+            "INSERT INTO my-project.ds.t (a) SELECT a FROM ds.s",
+            ["my-project.ds.t", "ds.s"],
+            ["a"],
+        ),
+    ],
+)
+def test_dashes_in_unquoted_bigquery_project_names(query, tables, columns):
+    parser = Parser(query)
+    assert parser.tables == tables
+    assert parser.columns == columns
+
+
+@pytest.mark.parametrize(
+    "query, columns",
+    [
+        ('SELECT "id" FROM t WHERE EXTRACT(DAY FROM a-b) = 3', ["id", "a", "b"]),
+        ("SELECT \"id\" FROM t WHERE x = 'from my-project.ds.t'", ["id", "x"]),
+    ],
+)
+def test_dash_outside_of_table_names_keeps_the_dialect(query, columns):
+    parser = Parser(query)
+    assert parser.tables == ["t"]
+    assert parser.columns == columns
