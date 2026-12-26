@@ -161,6 +161,50 @@ def test_output_columns():
     assert "revenue_rank" in parser.columns_aliases
 
 
+def test_output_columns_top_level_select_only():
+    # CTE inner SELECT columns must not leak into output_columns
+    cte_parser = Parser(
+        "WITH cte AS (SELECT secret_a, secret_b FROM t) "
+        "SELECT id, name AS label FROM cte"
+    )
+    assert cte_parser.output_columns == ["id", "label"]
+    assert cte_parser.columns == ["secret_a", "secret_b", "id", "name"]
+
+    # FROM and WHERE subqueries must not leak into output_columns
+    assert Parser(
+        "SELECT a FROM (SELECT inner_x, inner_y FROM t) AS sub"
+    ).output_columns == ["a"]
+    assert Parser(
+        "SELECT name FROM users WHERE id IN (SELECT user_id FROM orders)"
+    ).output_columns == ["name"]
+
+    # Scalar subquery in SELECT must not emit its inner projection before its alias
+    assert Parser(
+        "SELECT (SELECT COUNT(*) FROM orders) AS order_count, name FROM users"
+    ).output_columns == ["order_count", "name"]
+
+    # Set operations (UNION / INTERSECT / EXCEPT) use the leftmost SELECT's names
+    assert Parser(
+        "SELECT a, b FROM t1 UNION SELECT c, d FROM t2"
+    ).output_columns == ["a", "b"]
+    assert Parser(
+        "(SELECT a AS x, b FROM t1) UNION ALL (SELECT c AS z, d FROM t2)"
+    ).output_columns == ["x", "b"]
+    assert Parser(
+        "WITH cte AS (SELECT z FROM t0) SELECT a FROM cte EXCEPT SELECT b FROM t2"
+    ).output_columns == ["a"]
+
+    # Non-SELECT statements containing SELECTs return an empty list
+    assert Parser("INSERT INTO dst (x) SELECT y FROM src").output_columns == []
+    assert Parser("CREATE TABLE t AS SELECT a, b FROM src").output_columns == []
+    assert Parser(
+        "DELETE FROM users WHERE id IN (SELECT user_id FROM banned)"
+    ).output_columns == []
+    assert Parser(
+        "UPDATE users SET active = 0 WHERE id IN (SELECT user_id FROM banned)"
+    ).output_columns == []
+
+
 def test_update_and_replace():
     # UPDATE queries
     parser = Parser(

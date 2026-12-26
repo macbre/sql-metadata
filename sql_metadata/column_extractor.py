@@ -253,6 +253,22 @@ class ColumnExtractor:
         self._cte_name_map = cte_name_map or {}
         self._collector = _Collector()
         self._cte_restore_map = self._cte_name_map
+        self._output_select = self._top_level_select(ast)
+
+    @staticmethod
+    def _top_level_select(node: exp.Expression) -> exp.Select | None:
+        """Return the top-level SELECT defining query output columns, if any.
+
+        Unwraps top-level set operations (``UNION``, ``INTERSECT``, ``EXCEPT``)
+        and parenthesised subqueries along their leftmost branch, because in SQL
+        the leftmost SELECT determines the output column names.  Returns ``None``
+        for non-SELECT statements (``INSERT``, ``UPDATE``, ``DELETE``,
+        ``CREATE``, ``MERGE``, etc.).
+        """
+        cur: exp.Expression | None = node
+        while isinstance(cur, (exp.SetOperation, exp.Subquery)):
+            cur = cur.this
+        return cur if isinstance(cur, exp.Select) else None
 
     # -------------------------------------------------------------------
     # Public API
@@ -470,7 +486,12 @@ class ColumnExtractor:
         """
         if key == "expressions" and isinstance(node, exp.Select):
             # e.g. SELECT a, b, c — handle the SELECT expression list
-            self._handle_select_exprs(child, clause, depth)
+            self._handle_select_exprs(
+                child,
+                clause,
+                depth,
+                collect_output=node is self._output_select,
+            )
             return True
         if isinstance(node, exp.Insert) and key == "this":
             # e.g. INSERT INTO t (col1, col2) — extract schema columns
@@ -507,14 +528,20 @@ class ColumnExtractor:
     # -------------------------------------------------------------------
 
     def _handle_select_exprs(
-        self, exprs: list[exp.Expression], clause: str, depth: int
+        self,
+        exprs: list[exp.Expression],
+        clause: str,
+        depth: int,
+        *,
+        collect_output: bool = False,
     ) -> None:
         """Process the expression list of a SELECT clause.
 
         Iterates each expression in the SELECT list, dispatching to
-        the appropriate handler based on node type.  Also builds the
-        ``output_columns`` list which records the projected column
-        names in their original SELECT order.
+        :meth:`_handle_select_expr`.  When *collect_output* is ``True``
+        (i.e. for the top-level SELECT that defines the query's result
+        schema), records the projected column names in their original
+        SELECT order into ``output_columns``.
 
         Example SQL::
 
@@ -523,29 +550,36 @@ class ColumnExtractor:
         :param exprs: List of expression nodes from ``SELECT.expressions``.
         :param clause: Current clause context (typically ``"select"``).
         :param depth: Current nesting depth.
+        :param collect_output: Whether to append projected names to
+            ``output_columns``.
         """
         assert isinstance(exprs, list)
-        out = self._collector.output_columns
-
         for expr in exprs:
-            if isinstance(expr, exp.Alias):
-                # e.g. SELECT price * qty AS total
-                self._handle_alias(expr, clause, depth)
-                out.append(expr.alias)
-            elif isinstance(expr, exp.Star):
-                # e.g. SELECT *
-                self._collector.add_column("*", clause)
-                out.append("*")
-            elif isinstance(expr, exp.Column):
-                # e.g. SELECT t.col_name
-                self._handle_column(expr, clause)
-                out.append(self._column_full_name(expr))
-            else:
-                # e.g. SELECT COALESCE(a, b) — function/expression without alias
-                cols = self._flat_columns(expr)
-                for col in cols:
-                    self._collector.add_column(col, clause)
-                out.append(cols[0] if len(cols) == 1 else str(expr))
+            output_name = self._handle_select_expr(expr, clause, depth)
+            if collect_output:
+                self._collector.output_columns.append(output_name)
+
+    def _handle_select_expr(
+        self, expr: exp.Expression, clause: str, depth: int
+    ) -> str:
+        """Process one SELECT expression and return its output column name."""
+        if isinstance(expr, exp.Alias):
+            # e.g. SELECT price * qty AS total
+            self._handle_alias(expr, clause, depth)
+            return expr.alias
+        if isinstance(expr, exp.Star):
+            # e.g. SELECT *
+            self._collector.add_column("*", clause)
+            return "*"
+        if isinstance(expr, exp.Column):
+            # e.g. SELECT t.col_name
+            self._handle_column(expr, clause)
+            return self._column_full_name(expr)
+        # e.g. SELECT COALESCE(a, b) — function/expression without alias
+        cols = self._flat_columns(expr)
+        for col in cols:
+            self._collector.add_column(col, clause)
+        return cols[0] if len(cols) == 1 else str(expr)
 
     def _handle_alias(self, alias_node: exp.Alias, clause: str, depth: int) -> None:
         """Process an ``Alias`` node from a SELECT expression list.
