@@ -190,6 +190,11 @@ class Parser:
             self._columns = UniqueList(self._extract_columns_regex())
             return self._columns
 
+        # NestedResolver subsequently resolves qualified strings without scope
+        # information. Keep the original qualifier when expanding a table alias
+        # would send an outer column through an unrelated CTE of the same name.
+        cte_names = set(self.with_names)
+        ta = {alias: table for alias, table in ta.items() if table not in cte_names}
         extractor = ColumnExtractor(ast, ta, self._ast_parser.cte_name_map)
         result = extractor.extract()
 
