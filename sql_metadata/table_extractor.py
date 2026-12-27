@@ -117,7 +117,7 @@ class TableExtractor:
     sqlglot's tokenizer (``Identifier.meta['start']``).
 
     :param ast: Root AST node produced by sqlglot.
-    :param cte_names: Set of CTE names to exclude from the result.
+    :param cte_names: Optional set of candidate CTE names for fast lookup.
     :param dialect: The dialect used to parse the AST.
     """
 
@@ -128,7 +128,8 @@ class TableExtractor:
         dialect: DialectType = None,
     ):
         self._ast = ast
-        self._cte_names = cte_names or set()
+        self._cte_names = cte_names
+        self._with_aliases: dict[int, set[str]] = {}
 
         from sql_metadata.dialect_parser import BracketedTableDialect
 
@@ -169,7 +170,7 @@ class TableExtractor:
             name = self._table_full_name(node)
             if (
                 name
-                and name not in self._cte_names
+                and not self._is_cte_reference(node, name)
                 and not self._is_drop_index_name(node)
                 and not self._is_flattened_field(node, unnest_aliases)
             ):
@@ -201,7 +202,7 @@ class TableExtractor:
                 # e.g. SELECT * FROM users — no alias, skip
                 continue
             full_name = self._table_full_name(table)
-            if full_name in tables:
+            if full_name in tables and not self._is_cte_reference(table, full_name):
                 aliases[alias] = full_name
 
         return aliases
@@ -246,6 +247,24 @@ class TableExtractor:
         if self._cached_table_nodes is None:
             self._cached_table_nodes = list(self._ast.find_all(exp.Table))
         return self._cached_table_nodes
+
+    def _is_cte_reference(self, table: exp.Table, name: str) -> bool:
+        """A WITH in a sibling or descendant query cannot bind this table."""
+        if self._cte_names is not None and name not in self._cte_names:
+            return False
+
+        owner = table.parent
+        while owner is not None:
+            clause = owner.args.get("with_")
+            if isinstance(clause, exp.With):
+                # Index each WITH once, even for long chains of CTEs.
+                key = id(clause)
+                if key not in self._with_aliases:
+                    self._with_aliases[key] = {cte.alias for cte in clause.expressions}
+                if name in self._with_aliases[key]:
+                    return True
+            owner = owner.parent
+        return False
 
     def _is_drop_index_name(self, node: exp.Table) -> bool:
         """Return whether *node* names an index in ``DROP INDEX``.

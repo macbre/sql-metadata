@@ -591,6 +591,46 @@ def test_nested_with_name_not_table():
     assert parser.columns == ["id", "some_column", "other_column"]
 
 
+def test_inner_cte_does_not_hide_an_outer_table():
+    parser = Parser("""
+        SELECT o.id FROM orders AS o WHERE o.id IN (
+            WITH orders AS (SELECT id FROM archive)
+            SELECT a.id FROM orders AS a
+        )
+    """)
+    assert parser.tables == ["orders", "archive"]
+    assert parser.tables_aliases == {"o": "orders"}
+    assert parser.with_names == ["orders"]
+
+
+def test_outer_table_alias_does_not_resolve_through_inner_cte_body():
+    parser = Parser("""
+        SELECT o.id FROM orders AS o WHERE o.id IN (
+            WITH orders AS (SELECT archive.old_id AS id FROM archive)
+            SELECT id FROM orders
+        )
+    """)
+    assert parser.columns_dict["where"] == ["o.id"]
+    assert parser.tables_aliases == {"o": "orders"}
+
+
+def test_cte_in_one_union_branch_does_not_hide_a_sibling_table():
+    parser = Parser("""
+        SELECT * FROM (
+            WITH orders AS (SELECT id FROM archive) SELECT id FROM orders
+        ) UNION ALL SELECT id FROM orders
+    """)
+    assert parser.tables == ["archive", "orders"]
+
+
+def test_outer_cte_stays_visible_in_a_nested_query():
+    parser = Parser("""
+        WITH orders AS (SELECT id FROM archive)
+        SELECT id FROM users WHERE id IN (SELECT id FROM orders)
+    """)
+    assert parser.tables == ["archive", "users"]
+
+
 def test_cte_alias_reuse():
     # solved: https://github.com/macbre/sql-metadata/issues/262
     query = """
