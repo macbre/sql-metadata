@@ -200,3 +200,20 @@ def test_nested_function():
 
     assert parser.columns == ["a", "b"]
     assert parser.tables == ["c"]
+
+
+def test_alias_reference_with_different_case():
+    # Test for issue #731 - alias referenced with different letter case
+    # https://github.com/macbre/sql-metadata/issues/731
+    parser = Parser("SELECT a AS X FROM [dbo].[t] ORDER BY x")
+    assert parser.columns_dict == {"select": ["a"], "order_by": ["a"]}
+    assert parser.columns_aliases_dict == {
+        "select": ["X"],
+        "order_by": ["X"],
+    }
+
+
+def test_alias_reference_with_different_case_group_by():
+    # https://github.com/macbre/sql-metadata/issues/731
+    parser = Parser("SELECT a AS total FROM t GROUP BY TOTAL")
+    assert parser.columns_dict == {"select": ["a"], "group_by": ["a"]}
