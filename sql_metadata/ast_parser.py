@@ -31,6 +31,7 @@ class ASTParser:
         self._ast: exp.Expression | None = None
         self._dialect: DialectType = None
         self._parsed = False
+        self._error: ValueError | None = None
         self._is_replace = False
         self._cte_name_map: dict[str, str] = {}
 
@@ -42,15 +43,21 @@ class ASTParser:
         :rtype: exp.Expression
         :raises ValueError: If the SQL is malformed and cannot be parsed.
         """
+        if self._error is not None:
+            raise self._error
         if self._parsed:
             return self._ast
         self._parsed = True
-        self._ast = self._parse(self._raw_sql)
+        try:
+            self._ast = self._parse(self._raw_sql)
+        except ValueError as error:
+            self._error = error
+            raise
         return self._ast
 
     def _ensure_parsed(self) -> None:
         """Trigger lazy parsing so side-effect fields are populated."""
-        _ = self.ast
+        _ = self._parsed or self.ast
 
     @property
     def dialect(self) -> DialectType:
