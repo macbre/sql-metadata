@@ -636,6 +636,18 @@ def test_coalesce_three_args_in_cte():
     assert "COALESCE" in body.upper()
 
 
+def test_not_in_subquery_in_cte_body():
+    """The right side of NOT IN is kept when it is not a value list."""
+    parser = Parser(
+        "WITH cte AS (SELECT a FROM t WHERE b NOT IN (SELECT c FROM u) "
+        "AND d NOT IN UNNEST(arr) AND e NOT IN (1, 2)) SELECT a FROM cte"
+    )
+    assert parser.with_queries == {
+        "cte": "SELECT a FROM t WHERE b NOT IN (SELECT c FROM u) "
+        "AND d NOT IN UNNEST(arr) AND e NOT IN (1, 2)"
+    }
+
+
 def test_date_add_in_cte():
     """DATE_ADD in a CTE body should be preserved by the custom generator."""
     p = Parser(
