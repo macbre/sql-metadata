@@ -731,6 +731,10 @@ class ColumnExtractor:
         :param col: The ``Column`` AST node.
         :param clause: Current clause context.
         """
+        if _is_date_part_unit(col):
+            # e.g. WHERE DATEADD(day, 1, a) > b — "day" is a unit keyword
+            return
+
         c = self._collector
 
         star = col.find(exp.Star)
