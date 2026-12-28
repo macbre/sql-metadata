@@ -8,6 +8,7 @@ those bodies with sub-:class:`Parser` instances, and resolving
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -132,6 +133,21 @@ class _PreservingGenerator(Generator):
 # ---------------------------------------------------------------------------
 
 
+def _restore_cte_names(sql: str, cte_name_map: dict[str, str]) -> str:
+    """Put the original qualified CTE names back into rendered SQL.
+
+    :param sql: SQL rendered from the AST.
+    :type sql: str
+    :param cte_name_map: Placeholder-to-original mapping, e.g.
+        ``{"db__DOT__cte": "db.cte"}``.
+    :type cte_name_map: dict[str, str]
+    :rtype: str
+    """
+    for placeholder, original in cte_name_map.items():
+        sql = re.sub(rf"\b{re.escape(placeholder)}\b", original, sql)
+    return sql
+
+
 def _is_qualified_reference(result: list[str]) -> bool:
     """Check if *result* is a single dotted reference like ``['cte.col']``.
 
@@ -240,13 +256,16 @@ class NestedResolver:
         for cte in self._cte_nodes():
             alias = cte.alias
             original_name = cte_name_map.get(alias, alias)
-            results[original_name] = self._body_sql(cte.this)
+            results[original_name] = _restore_cte_names(
+                self._body_sql(cte.this), cte_name_map
+            )
 
         return results
 
     @staticmethod
     def extract_subqueries(
         ast: exp.Expression,
+        cte_name_map: dict[str, str],
     ) -> tuple[UniqueList, dict[str, str]]:
         """Extract subquery names and bodies in a single post-order walk.
 
@@ -265,7 +284,10 @@ class NestedResolver:
         names = UniqueList()
         bodies: dict[str, str] = {}
         NestedResolver._walk_subqueries(ast, names, bodies, 0)
-        return names, bodies
+        return names, {
+            name: _restore_cte_names(body, cte_name_map)
+            for name, body in bodies.items()
+        }
 
     # -------------------------------------------------------------------
     # Public API — column resolution
@@ -499,7 +521,7 @@ class NestedResolver:
     ) -> list[str]:
         """Resolve a ``prefix.column`` reference through a nested query.
 
-        Splits the alias on ``"."`` — if the prefix matches a known
+        Splits the alias on the last ``"."`` — if the prefix matches a known
         nested query name, parses that query and resolves the column.
 
         Example SQL::
@@ -509,11 +531,11 @@ class NestedResolver:
         Resolving ``"sub.id"``: prefix ``"sub"`` matches, column
         ``"id"`` is found in the subquery → returns ``["id"]``.
         """
-        parts = subquery_alias.split(".")
-        if len(parts) != 2 or parts[0] not in nested_queries_names:
+        # The prefix itself is dotted for qualified CTE names ("db.cte.col")
+        sub_query, _, column_name = subquery_alias.rpartition(".")
+        if sub_query not in nested_queries_names:
             # e.g. "table.col" or "schema.table.col" — not a subquery ref
             return [subquery_alias]
-        sub_query, column_name = parts[0], parts[-1]
         sub_query_definition = nested_queries[sub_query]
         subparser = already_parsed.setdefault(
             sub_query, self._parser_factory(sub_query_definition)

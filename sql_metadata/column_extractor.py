@@ -778,7 +778,8 @@ class ColumnExtractor:
         :returns: The resolved table name, or *col_table* if no mapping
             exists.
         """
-        return self._table_aliases.get(col_table, col_table)
+        table = self._table_aliases.get(col_table, col_table)
+        return self._cte_restore_map.get(table, table)
 
     def _column_full_name(self, col: exp.Column) -> str:
         """Build a dot-separated fully-qualified column name.
