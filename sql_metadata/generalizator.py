@@ -10,9 +10,9 @@ that structurally identical queries can be grouped for analysis
 import re
 
 from sqlglot.errors import TokenError
-from sqlglot.tokens import Tokenizer, TokenType
+from sqlglot.tokens import TokenType
 
-from sql_metadata.comments import strip_comments
+from sql_metadata.comments import _CommentTokenizer, strip_comments
 
 
 class Generalizator:
@@ -45,7 +45,7 @@ class Generalizator:
         if "'" not in sql:
             return sql
         try:
-            tokens = Tokenizer().tokenize(sql)
+            tokens = _CommentTokenizer().tokenize(sql)
         except TokenError:
             # Preserve best-effort normalization of lexically malformed SQL.
             return re.sub(r"'[^\']*'", "X", sql)
