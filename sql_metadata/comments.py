@@ -14,7 +14,7 @@ Two public entry points exist:
   property.
 
 A third, internal variant :func:`strip_comments_for_parsing` is consumed
-by :mod:`_ast` before handing SQL to ``sqlglot.parse()``; it always uses
+by :mod:`_ast` before handing SQL to ``sqlglot.parse()``; it defaults to
 the MySQL tokenizer so that ``#``-style comments are reliably stripped.
 """
 
@@ -23,6 +23,7 @@ from typing import Any
 
 from sqlglot.dialects.dialect import Dialect, DialectType
 from sqlglot.dialects.mysql import MySQL
+from sqlglot.dialects.postgres import Postgres
 from sqlglot.errors import TokenError
 from sqlglot.tokens import Tokenizer, TokenType
 
@@ -39,6 +40,30 @@ class _MySQLCommentTokenizer(MySQL.Tokenizer):
     DASH_COMMENT_REQUIRES_BOUNDARY = False
 
 
+def _has_jsonb_delete_path(sql: str) -> bool:
+    """Distinguish PostgreSQL path deletion from MySQL #- comments."""
+    if "#-" not in sql:
+        return False
+    try:
+        tokens = Postgres.Tokenizer().tokenize(sql)
+    except TokenError:
+        # A MySQL line comment can contain unmatched quotes.
+        return False
+    for i, token in enumerate(tokens):
+        if token.token_type != TokenType.HASH_DASH or i + 1 == len(tokens):
+            continue
+        path = tokens[i + 1]
+        if path.token_type == TokenType.STRING and path.text.startswith("{"):
+            return True
+        if (
+            path.token_type == TokenType.ARRAY
+            and i + 2 < len(tokens)
+            and tokens[i + 2].token_type == TokenType.L_BRACKET
+        ):
+            return True
+    return False
+
+
 def _choose_tokenizer(sql: str) -> Tokenizer:
     """Select the appropriate sqlglot tokenizer for *sql*.
 
@@ -49,9 +74,11 @@ def _choose_tokenizer(sql: str) -> Tokenizer:
 
     :param sql: Raw SQL string to inspect.
     :type sql: str
-    :returns: An instantiated tokenizer (MySQL or default).
+    :returns: An instantiated tokenizer (PostgreSQL, MySQL or default).
     :rtype: sqlglot.tokens.Tokenizer
     """
+    if _has_jsonb_delete_path(sql):
+        return Postgres.Tokenizer()
     if "#" in sql and not _has_hash_variables(sql):
         # Pass dialect="mysql" so the cached TokenizerCore (sqlglot >=30.7.0
         # caches per-class) is built with MySQL identifier semantics — without
@@ -172,11 +199,12 @@ def _reconstruct_from_tokens(sql: str, tokens: list[Any]) -> str:
 def strip_comments_for_parsing(sql: str) -> str:
     """Strip **all** comments — including ``#`` lines — for sqlglot parsing.
 
-    Unlike :func:`strip_comments`, this always uses the MySQL tokenizer
+    Unlike :func:`strip_comments`, this defaults to the MySQL tokenizer
     (which treats ``#`` as a comment delimiter) so that hash-style
     comments are removed before ``sqlglot.parse()`` sees the SQL.  The
     only exceptions are ``CREATE FUNCTION`` bodies (which may contain
-    ``#`` in procedural code) and MSSQL ``#temp`` table references.
+    ``#`` in procedural code), MSSQL ``#temp`` table references and
+    PostgreSQL JSONB path deletion.
 
     Called exclusively by :meth:`ASTParser._parse` in ``_ast.py``.
 
@@ -187,9 +215,12 @@ def strip_comments_for_parsing(sql: str) -> str:
     """
     if not sql:
         return sql or ""
-    # Skip MySQL tokenizer when # is used as variable (not comment)
+    # Preserve # in PostgreSQL path operators and variable references.
     upper = sql.strip().upper()
-    if upper.startswith("CREATE FUNCTION") or _has_hash_variables(sql):
+    tokenizer: Tokenizer
+    if _has_jsonb_delete_path(sql):
+        tokenizer = Postgres.Tokenizer()
+    elif upper.startswith("CREATE FUNCTION") or _has_hash_variables(sql):
         tokenizer = Tokenizer()
     else:
         # See _choose_tokenizer — the explicit dialect prevents the
