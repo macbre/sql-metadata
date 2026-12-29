@@ -137,8 +137,13 @@ class Generalizator:
         # All newlines, tabs, etc replaced by single space
         sql = re.sub(r"\s+", " ", sql)
 
-        # Match identifiers first so their digits are not treated as numbers.
-        sql = re.sub(r"\b([^\W\d]\w*)|-?[0-9]+", lambda m: m[1] or "N", sql)
+        # Match identifiers first so their digits are not treated as numbers,
+        # and keep `-` intact when it acts as a binary subtraction operator.
+        sql = re.sub(
+            r"\b([^\W\d]\w*)|(?<![\w)\]`.])-[0-9]+|[0-9]+",
+            lambda m: m[1] or "N",
+            sql,
+        )
 
         # WHERE foo IN ('880987','882618','708228','522330')
         sql = re.sub(

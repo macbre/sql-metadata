@@ -14,6 +14,30 @@ def test_generalize_preserves_digits_in_identifiers():
     assert Parser(generalized).tables == ["dummy_table_12"]
 
 
+def test_generalize_preserves_binary_minus():
+    assert Parser("SELECT a-1 FROM t").generalize == "SELECT a-N FROM t"
+    assert Parser("SELECT 10-5 FROM t").generalize == "SELECT N-N FROM t"
+    assert Parser("SELECT 1-2-3 FROM t").generalize == "SELECT N-N-N FROM t"
+    assert Parser("SELECT (a+b)-1 FROM t").generalize == "SELECT (a+b)-N FROM t"
+    assert Parser("SELECT col_1-2 FROM t").generalize == "SELECT col_1-N FROM t"
+    assert Parser("SELECT arr[0]-1 FROM t").generalize == "SELECT arr[N]-N FROM t"
+    assert Parser("SELECT `col`-1 FROM t").generalize == "SELECT `col`-N FROM t"
+    assert Parser("SELECT 1.-2 FROM t").generalize == "SELECT N.-N FROM t"
+    assert Parser("SELECT 'foo'-1 FROM t").generalize == "SELECT X-N FROM t"
+    assert Parser("SELECT a-1.5 FROM t").generalize == "SELECT a-N.N FROM t"
+    assert Parser("SELECT 1.5-2.5 FROM t").generalize == "SELECT N.N-N.N FROM t"
+    assert Parser("SELECT -42 FROM t").generalize == "SELECT N FROM t"
+    assert Parser("SELECT (-42) FROM t").generalize == "SELECT (N) FROM t"
+    assert (
+        Parser("SELECT * FROM t WHERE x=-1 AND y = -2 AND z+-3 > 0").generalize
+        == "SELECT * FROM t WHERE x=N AND y = N AND z+N > N"
+    )
+    assert (
+        Parser("SELECT * FROM t WHERE id IN (-1, -2)").generalize
+        == "SELECT * FROM t WHERE id IN (XYZ)"
+    )
+
+
 def test_generalization_of_sql():
     assert Parser().generalize == ""
 
