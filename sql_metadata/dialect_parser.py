@@ -17,7 +17,7 @@ from sqlglot.errors import ParseError, TokenError
 from sqlglot.parsers.redshift import RedshiftParser
 from sqlglot.tokens import Tokenizer as BaseTokenizer
 
-from sql_metadata.comments import _has_hash_variables
+from sql_metadata.comments import _has_hash_variables, _has_jsonb_delete_path
 from sql_metadata.exceptions import InvalidQueryDefinition
 
 #: Table names that indicate a degraded parse result.
@@ -148,6 +148,7 @@ class DialectParser:
 
         Heuristics (checked in order, first match wins):
 
+        * ``#-`` with a JSONB path → PostgreSQL.
         * ``#WORD`` patterns → :class:`HashVarDialect` (MSSQL ``#temp``
           tables or ``#VAR#`` template placeholders).
         * Back-tick quoting → ``"mysql"`` (MySQL-style identifiers).
@@ -165,6 +166,8 @@ class DialectParser:
             attempt.
         """
         upper = sql.upper()
+        if _has_jsonb_delete_path(sql):
+            return ["postgres", None, "mysql"]
         if _has_hash_variables(sql):
             return [HashVarDialect, None, "mysql"]
         if "`" in sql:

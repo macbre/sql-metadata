@@ -1,6 +1,24 @@
 from sql_metadata import Parser
 
 
+def test_postgres_jsonb_delete_path_is_not_a_hash_comment():
+    for path in ("'{pii,email}'", "ARRAY['pii', 'email']"):
+        query = f"SELECT payload #- {path} AS clean FROM events WHERE active = 1"
+        parser = Parser(f"{query} -- audit")
+        assert parser.without_comments == query
+        assert parser.comments == ["-- audit"]
+        assert parser.tables == ["events"]
+        assert parser.columns == ["payload", "active"]
+
+
+def test_mysql_hash_dash_comments_still_strip():
+    for comment in ("#- note", "#----", "#- don't parse this", "#- array sizes", "#-"):
+        query = "SELECT '#- ARRAY[1]' FROM events"
+        parser = Parser(f"{query} {comment}")
+        assert parser.without_comments == query
+        assert parser.comments == [comment]
+
+
 def test_getting_comments():
     parser = Parser(
         "INSERT /* VoteHelper::addVote xxx */  "
@@ -242,4 +260,3 @@ def test_without_comments_preserves_tsql_temp_tables():
     parser = Parser(global_query)
     assert parser.without_comments == "SELECT a FROM ##tmp"
     assert parser.comments == []
-
