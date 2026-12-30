@@ -65,6 +65,7 @@ class Parser:
 
         self._tables: UniqueList | None = None
         self._table_aliases: dict[str, str] | None = None
+        self._scoped_aliases: dict[int, dict[str, str]] = {}
 
         self._with_names: UniqueList | None = None
         self._with_queries: dict[str, str] | None = None
@@ -190,7 +191,9 @@ class Parser:
             self._columns = UniqueList(self._extract_columns_regex())
             return self._columns
 
-        extractor = ColumnExtractor(ast, ta, self._ast_parser.cte_name_map)
+        extractor = ColumnExtractor(
+            ast, ta, self._ast_parser.cte_name_map, self._scoped_aliases
+        )
         result = extractor.extract()
 
         self._columns = result.columns
@@ -336,6 +339,7 @@ class Parser:
             return self._table_aliases
         extractor = TableExtractor(self._require_ast())
         self._table_aliases = extractor.extract_aliases(self.tables)
+        self._scoped_aliases = extractor.extract_scoped_aliases(self.tables)
         return self._table_aliases
 
     @property

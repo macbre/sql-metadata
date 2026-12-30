@@ -240,6 +240,9 @@ class ColumnExtractor:
     :param cte_name_map: Optional mapping of placeholder CTE names
         (produced by :class:`SqlCleaner`) back to the original qualified
         CTE names.
+    :param scoped_aliases: Optional per-``SELECT`` alias mappings (see
+        :meth:`TableExtractor.extract_scoped_aliases`), so a subquery that
+        reuses an outer alias does not change how the outer query resolves it.
     """
 
     def __init__(
@@ -247,9 +250,11 @@ class ColumnExtractor:
         ast: exp.Expression,
         table_aliases: dict[str, str],
         cte_name_map: dict[str, str] | None = None,
+        scoped_aliases: dict[int, dict[str, str]] | None = None,
     ):
         self._ast = ast
         self._table_aliases = table_aliases
+        self._scoped_aliases = scoped_aliases or {}
         self._cte_name_map = cte_name_map or {}
         self._collector = _Collector()
         self._cte_restore_map = self._cte_name_map
@@ -738,7 +743,7 @@ class ColumnExtractor:
             # e.g. SELECT t.* — table-qualified star
             table = col.table
             if table:
-                table = self._resolve_table_alias(table)
+                table = self._resolve_table_alias(table, col)
                 c.add_column(f"{table}.*", clause)
             return
 
@@ -762,12 +767,13 @@ class ColumnExtractor:
     # Column name resolution
     # -------------------------------------------------------------------
 
-    def _resolve_table_alias(self, col_table: str) -> str:
+    def _resolve_table_alias(self, col_table: str, node: exp.Expression) -> str:
         """Replace a table alias with the real table name if mapped.
 
-        Looks up *col_table* in the pre-computed ``table_aliases`` dict.
-        If found, returns the resolved real table name; otherwise
-        returns the input unchanged.
+        Looks for *col_table* in the aliases declared by the ``SELECT``
+        enclosing *node*, then by each outer ``SELECT``, so the innermost
+        declaration wins.  Falls back to the query-wide ``table_aliases``
+        dict.  If nothing matches, returns the input unchanged.
 
         Example::
 
@@ -775,9 +781,16 @@ class ColumnExtractor:
             _resolve_table_alias("t")  # → "users"
 
         :param col_table: A table name or alias string.
+        :param node: The column node that references *col_table*.
         :returns: The resolved table name, or *col_table* if no mapping
             exists.
         """
+        scope = node.find_ancestor(exp.Select)
+        while scope is not None:
+            scoped = self._scoped_aliases.get(id(scope))
+            if scoped and col_table in scoped:
+                return scoped[col_table]
+            scope = scope.find_ancestor(exp.Select)
         return self._table_aliases.get(col_table, col_table)
 
     def _column_full_name(self, col: exp.Column) -> str:
@@ -803,7 +816,7 @@ class ColumnExtractor:
 
         if table:
             # e.g. SELECT t.col — table-qualified column
-            resolved = self._resolve_table_alias(table)
+            resolved = self._resolve_table_alias(table, col)
             parts = []
             if catalog:
                 # e.g. SELECT catalog.schema.t.col — has catalog prefix
@@ -1101,7 +1114,7 @@ class ColumnExtractor:
                 seen_stars.add(id(star))
                 table = child.table
                 if table:
-                    table = self._resolve_table_alias(table)
+                    table = self._resolve_table_alias(table, child)
                     return f"{table}.*"
             return self._column_full_name(child)  # e.g. SELECT t.col
         if isinstance(child, exp.Star):
