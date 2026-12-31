@@ -142,6 +142,26 @@ def _is_date_part_unit(node: exp.Column) -> bool:
     return False
 
 
+def _is_positional_parameter(node: exp.Column) -> bool:
+    """Return ``True`` if *node* is an unquoted positional parameter like ``$1``.
+
+    sqlglot parses PostgreSQL-style ``$1`` placeholders as ``exp.Column``
+    nodes, but they are bind parameters, not real columns.
+
+    :param node: A column AST node to inspect.
+    :type node: exp.Column
+    :rtype: bool
+    """
+    ident = node.this
+    return (
+        not node.table
+        and isinstance(ident, exp.Identifier)
+        and not ident.quoted
+        and ident.name.startswith("$")
+        and ident.name[1:].isdigit()
+    )
+
+
 # ---------------------------------------------------------------------------
 # Collector — accumulates results during AST walk
 # ---------------------------------------------------------------------------
@@ -733,6 +753,9 @@ class ColumnExtractor:
         """
         c = self._collector
 
+        if _is_positional_parameter(col):
+            return
+
         star = col.find(exp.Star)
         if star:
             # e.g. SELECT t.* — table-qualified star
@@ -1029,7 +1052,7 @@ class ColumnExtractor:
             if isinstance(expr, exp.Alias):
                 # e.g. SELECT b AS alias — use the alias name
                 cols.append(expr.alias)
-            elif isinstance(expr, exp.Column):
+            elif isinstance(expr, exp.Column) and not _is_positional_parameter(expr):
                 # e.g. SELECT a — use the fully-qualified column name
                 cols.append(self._column_full_name(expr))
             elif isinstance(expr, exp.Star):
@@ -1092,8 +1115,8 @@ class ColumnExtractor:
         """
         if isinstance(child, exp.Column):
             # e.g. SELECT t.col, DATEDIFF(day, a, b)
-            if _is_date_part_unit(child):
-                # e.g. DATEDIFF(day, ...) — "day" is a unit keyword, not a column
+            if _is_date_part_unit(child) or _is_positional_parameter(child):
+                # e.g. DATEDIFF(day, ...) or $1 — not a column
                 return None
             star = child.find(exp.Star)
             if star:
