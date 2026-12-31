@@ -790,3 +790,15 @@ def test_cte_with_table_star_in_body():
     )
     assert p.columns == ["t.*"]
     assert p.columns_aliases_names == ["a"]
+
+
+def test_positional_parameters_not_columns():
+    """PostgreSQL-style positional parameters ($1, $2) are not columns."""
+    p = Parser("SELECT id, COALESCE(name, $1) AS n FROM users WHERE id = $2")
+    assert p.columns == ["id", "name"]
+    assert p.columns_dict == {"select": ["id", "name"], "where": ["id"]}
+    assert Parser('SELECT "$1" FROM users').columns == ["$1"]
+    assert Parser("SELECT t.$1 FROM staged t WHERE t.$1 = $1").columns == ["staged.$1"]
+    p = Parser("SELECT (SELECT $1, id FROM users) AS sub FROM dual")
+    assert p.columns_dict == {"select": ["id"]}
+    assert p.columns_aliases == {"sub": "id"}
