@@ -25,6 +25,16 @@ class CleanResult(NamedTuple):
     cte_name_map: dict[str, str]
 
 
+class _QueryTokenizer(Tokenizer):
+    """Keep backtick names intact without treating double quotes as strings."""
+
+    IDENTIFIERS = [*Tokenizer.IDENTIFIERS, "`"]
+
+
+def _normalize_spacing(text: str) -> str:
+    return re.sub(r" {2,}", " ", text.replace("\n", " "))
+
+
 def _is_wrapped(text: str) -> bool:
     """Check whether *text* is wrapped in balanced outer parentheses.
 
@@ -123,12 +133,8 @@ class SqlCleaner:
     def preprocess_query(sql: str) -> str:
         """Normalise quoting and whitespace in raw SQL.
 
-        Walks sqlglot's tokenizer output, emitting each token's original
-        text verbatim except double-quoted identifiers, which are rewritten
-        to backtick-quoted.  Because string literals are ``STRING`` tokens,
-        any ``"`` characters inside them are preserved automatically — no
-        sentinel substitution needed.  Newlines between tokens (which is
-        where whitespace and comments live) are collapsed to spaces.
+        Collapse newlines and repeated spaces outside string literals and
+        quoted identifiers. Rewrite double-quoted identifiers using backticks.
 
         :param sql: Raw SQL string.
         :type sql: str
@@ -138,31 +144,26 @@ class SqlCleaner:
         if not sql:
             return ""
         try:
-            # Use the default tokenizer unconditionally — the MySQL
-            # tokenizer reclassifies ``"X"`` as a STRING token (because
-            # MySQL with ANSI_QUOTES off treats double-quotes as strings),
-            # which would skip the identifier rewrite below.
-            tokens = list(Tokenizer().tokenize(sql))
+            tokens = _QueryTokenizer().tokenize(sql)
         except TokenError:
             # Malformed SQL — fall back to plain whitespace collapse.
-            return re.sub(r" {2,}", " ", sql.replace("\n", " ")).strip()
+            return _normalize_spacing(sql).strip()
 
+        quoted = (TokenType.STRING, TokenType.NATIONAL_STRING, TokenType.IDENTIFIER)
         parts: list[str] = []
         prev_end = 0
         for tok in tokens:
-            # Gap before the token holds whitespace and comments —
-            # collapse newlines so the output stays single-line.
-            parts.append(sql[prev_end:tok.start].replace("\n", " "))
-            raw = sql[tok.start:tok.end + 1]
+            if tok.token_type not in quoted:
+                continue
+            parts.append(_normalize_spacing(sql[prev_end : tok.start]))
+            raw = sql[tok.start : tok.end + 1]
             if tok.token_type == TokenType.IDENTIFIER and raw.startswith('"'):
-                # e.g. "col" → `col`.  String literals are STRING tokens
-                # and never enter this branch, so embedded " are safe.
                 parts.append(f"`{tok.text}`")
             else:
                 parts.append(raw)
             prev_end = tok.end + 1
-        parts.append(sql[prev_end:].replace("\n", " "))
-        return re.sub(r" {2,}", " ", "".join(parts))
+        parts.append(_normalize_spacing(sql[prev_end:]))
+        return "".join(parts)
 
     @staticmethod
     def clean(sql: str) -> CleanResult:
