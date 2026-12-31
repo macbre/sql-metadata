@@ -56,6 +56,18 @@ def test_preprocessing():
     )
 
 
+def test_query_preserves_spaces_in_string_literals():
+    query = "SELECT   'it''s  here',  N'  padded  '   FROM t\n  ORDER   BY id"
+    assert (
+        Parser(query).query == "SELECT 'it''s  here', N'  padded  ' FROM t ORDER BY id"
+    )
+
+
+def test_query_preserves_spaces_in_quoted_identifiers():
+    query = 'SELECT  "full  name"   FROM  `contact  list`'
+    assert Parser(query).query == "SELECT `full  name` FROM `contact  list`"
+
+
 def test_case_insensitive():
     # case-insensitive handling
     # https://github.com/macbre/sql-metadata/issues/71
