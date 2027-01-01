@@ -141,8 +141,14 @@ class Generalizator:
         sql = re.sub(r"\b([^\W\d]\w*)|-?[0-9]+", lambda m: m[1] or "N", sql)
 
         # WHERE foo IN ('880987','882618','708228','522330')
+        # The first value may contain calls, but not the end of the list, so that a
+        # one-item list is not merged with what follows it.
         sql = re.sub(
-            r" (IN|VALUES)\s*\([^,]+,[^)]+\)", " \\1 (XYZ)", sql, flags=re.IGNORECASE
+            r" (IN|VALUES)\s*"
+            r"\((?!,)[^(),]*(?:\([^(),]*(?:\([^(),]*\)[^(),]*)*\)[^(),]*)*,[^)]+\)",
+            " \\1 (XYZ)",
+            sql,
+            flags=re.IGNORECASE,
         )
 
         return sql.strip()
