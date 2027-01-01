@@ -200,3 +200,46 @@ def test_nested_function():
 
     assert parser.columns == ["a", "b"]
     assert parser.tables == ["c"]
+
+
+def test_column_alias_case_insensitive_resolution():
+    # https://github.com/macbre/sql-metadata/issues/731
+    parser = Parser("SELECT a AS X FROM [dbo].[t] ORDER BY x")
+    assert parser.columns_dict == {"select": ["a"], "order_by": ["a"]}
+    assert parser.columns == ["a"]
+    assert parser.columns_aliases == {"X": "a"}
+
+    # Reverse case
+    parser_rev = Parser("SELECT a AS x FROM t ORDER BY X")
+    assert parser_rev.columns_dict == {"select": ["a"], "order_by": ["a"]}
+    assert parser_rev.columns_aliases == {"x": "a"}
+
+    # GROUP BY and HAVING with differing case
+    parser_gb = Parser(
+        "SELECT dept AS DeptName, COUNT(id) AS Total "
+        "FROM emp GROUP BY deptname HAVING total > 1"
+    )
+    assert parser_gb.columns_dict == {
+        "select": ["dept", "id"],
+        "group_by": ["dept"],
+        "having": ["id"],
+    }
+
+    # Expression alias resolved to underlying columns
+    parser_expr = Parser("SELECT a + b AS Total FROM t ORDER BY total")
+    assert parser_expr.columns_dict == {
+        "select": ["a", "b"],
+        "order_by": ["a", "b"],
+    }
+
+    # Exact-case match takes precedence when aliases differ only in case
+    parser_exact = Parser("SELECT a AS x, b AS X FROM t ORDER BY X")
+    assert parser_exact.columns_dict == {"select": ["a", "b"], "order_by": ["b"]}
+
+    # Table-qualified column with matching name is NOT treated as an unqualified alias
+    parser_qual = Parser("SELECT a AS X FROM t ORDER BY t.x")
+    assert parser_qual.columns_dict == {"select": ["a"], "order_by": ["t.x"]}
+
+    # Quoted identifier stays case-sensitive
+    parser_quoted = Parser('SELECT a AS X FROM t ORDER BY "x"')
+    assert parser_quoted.columns_dict == {"select": ["a"], "order_by": ["x"]}
