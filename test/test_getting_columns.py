@@ -790,3 +790,19 @@ def test_cte_with_table_star_in_body():
     )
     assert p.columns == ["t.*"]
     assert p.columns_aliases_names == ["a"]
+
+
+def test_quoted_reserved_word_identifiers():
+    # Quoted reserved words are legitimate identifiers, not a degraded
+    # parse: the correct dialect result must not be discarded.
+    parser = Parser("SELECT `from`, `select` FROM `order`")
+    assert parser.tables == ["order"]
+    assert parser.columns == ["from", "select"]
+
+    parser = Parser('SELECT "select", "from" FROM t')
+    assert parser.tables == ["t"]
+    assert parser.columns == ["select", "from"]
+
+    parser = Parser("SELECT a FROM `IGNORE`")
+    assert parser.tables == ["IGNORE"]
+    assert parser.columns == ["a"]
