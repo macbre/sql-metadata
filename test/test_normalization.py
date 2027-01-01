@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 from __future__ import unicode_literals
 
+import pytest
+
 from sql_metadata.parser import Parser
 
 
@@ -12,6 +14,31 @@ def test_generalize_preserves_digits_in_identifiers():
         "SELECT count(N), t2.value3 FROM dummy_table_12 AS t2 WHERE t2.id = N"
     )
     assert Parser(generalized).tables == ["dummy_table_12"]
+
+
+@pytest.mark.parametrize(
+    "query, expected",
+    [
+        (
+            "SELECT * FROM t WHERE a IN ('x') AND b IN ('y', 'z')",
+            "SELECT * FROM t WHERE a IN (X) AND b IN (XYZ)",
+        ),
+        (
+            "SELECT * FROM t WHERE a IN (1) ORDER BY b, LOWER(c)",
+            "SELECT * FROM t WHERE a IN (N) ORDER BY b, LOWER(c)",
+        ),
+        (
+            "SELECT * FROM t WHERE a IN (SELECT b FROM u WHERE c IN (1, 2))",
+            "SELECT * FROM t WHERE a IN (SELECT b FROM u WHERE c IN (XYZ))",
+        ),
+        (
+            "SELECT * FROM t WHERE a IN (UPPER(TRIM('x')), 'y')",
+            "SELECT * FROM t WHERE a IN (XYZ)",
+        ),
+    ],
+)
+def test_generalize_collapses_only_the_list_itself(query, expected):
+    assert Parser(query).generalize == expected
 
 
 def test_generalization_of_sql():
