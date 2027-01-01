@@ -154,6 +154,7 @@ class _Collector:
         "columns",
         "columns_dict",
         "alias_names",
+        "alias_names_lower",
         "alias_dict",
         "alias_map",
         "cte_names",
@@ -166,6 +167,7 @@ class _Collector:
         self.columns = UniqueList()
         self.columns_dict: dict[str, UniqueList] = {}
         self.alias_names = UniqueList()
+        self.alias_names_lower: dict[str, str] = {}
         self.alias_dict: dict[str, UniqueList] = {}
         self.alias_map: dict[str, str | list[str]] = {}
         self.cte_names = UniqueList()
@@ -197,6 +199,7 @@ class _Collector:
         :type clause: str
         """
         self.alias_names.append(name)
+        self.alias_names_lower.setdefault(name.lower(), name)
         if clause:
             self.alias_dict.setdefault(clause, UniqueList()).append(name)
         if target is None:
@@ -749,10 +752,9 @@ class ColumnExtractor:
 
         full = self._column_full_name(col)
 
-        unqualified = col.name
-        if self._is_unqualified_alias_reference(col):
+        if (alias_name := self._resolve_unqualified_alias(col)) is not None:
             # e.g. ORDER BY alias_name — name matches a known alias
-            c.alias_dict.setdefault(clause, UniqueList()).append(unqualified)
+            c.alias_dict.setdefault(clause, UniqueList()).append(alias_name)
             return
 
         # e.g. SELECT t.col — regular column, no alias match
@@ -887,25 +889,24 @@ class ColumnExtractor:
             and col.name in c.cte_alias_names
         )
 
-    def _is_unqualified_alias_reference(
-        self, col: exp.Column
-    ) -> bool:
-        """Check whether *col* is an unqualified reference to a known alias.
+    def _resolve_unqualified_alias(self, col: exp.Column) -> str | None:
+        """Resolve an unqualified column node to a known alias name.
 
-        Returns ``True`` when the column has no table qualifier and its
-        name matches a previously recorded column alias.  This typically
-        occurs in ``ORDER BY``, ``GROUP BY``, or ``HAVING`` clauses
-        that reference a SELECT alias by name.
-
-        Example SQL::
-
-            SELECT a AS x ... ORDER BY x  -- True (x has no table qualifier)
+        Prefers an exact-case match, then falls back to case-insensitive
+        matching for unquoted identifiers (e.g. ``SELECT a AS X ORDER BY x``).
 
         :param col: A ``Column`` AST node.
-        :returns: ``True`` if this is an unqualified alias reference.
+        :returns: The canonical alias name if matched, otherwise ``None``.
         """
+        if col.table:
+            return None
         c = self._collector
-        return not col.table and col.name in c.alias_names
+        if col.name in c.alias_names:
+            return col.name
+        ident = col.this
+        if isinstance(ident, exp.Identifier) and not ident.quoted:
+            return c.alias_names_lower.get(col.name.lower())
+        return None
 
     @staticmethod
     def _is_self_alias(
