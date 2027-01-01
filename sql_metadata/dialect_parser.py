@@ -317,10 +317,24 @@ class DialectParser:
         :param ast: Root AST node to inspect.
         :returns: ``True`` if suspicious nodes were found.
         """
+
+        def _is_quoted(node: exp.Expression) -> bool:
+            identifier = node.this
+            return bool(identifier is not None and identifier.args.get("quoted"))
+
         for table in ast.find_all(exp.Table):
-            if table.name in _BAD_TABLE_NAMES:
+            # A quoted identifier (`` `IGNORE` ``, ``"IGNORE"``) is a
+            # deliberate name, not a misparsed keyword.
+            if table.name in _BAD_TABLE_NAMES and not _is_quoted(table):
                 return True
         for col in ast.find_all(exp.Column):
-            if col.name.upper() in _BAD_COLUMN_NAMES and not col.table:
+            # Likewise, quoted columns such as `` `select` `` or
+            # ``"from"`` are legitimate reserved-word identifiers; only
+            # bare keyword columns signal a degraded parse.
+            if (
+                col.name.upper() in _BAD_COLUMN_NAMES
+                and not col.table
+                and not _is_quoted(col)
+            ):
                 return True
         return False
